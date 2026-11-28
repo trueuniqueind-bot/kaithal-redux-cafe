@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
 import { removeFromCart, clearCart } from '../store/cartSlice';
+import { API_URL } from '../config';
 
 export default function Checkout() {
   const items = useSelector((state) => state.cart.items);
@@ -11,6 +12,7 @@ export default function Checkout() {
   const [formData, setFormData] = useState({ customerName: '', phone: '', address: '' });
   const [errors, setErrors] = useState({});
   const [receipt, setReceipt] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const subtotal = items.reduce((sum, item) => sum + item.price, 0);
   const discountAmount = Math.round((subtotal * discount) / 100);
@@ -22,7 +24,7 @@ export default function Checkout() {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
-  const handlePlaceOrder = (e) => {
+  const handlePlaceOrder = async (e) => {
     e.preventDefault();
     const newErrors = {};
 
@@ -33,22 +35,46 @@ export default function Checkout() {
     setErrors(newErrors);
     if (Object.keys(newErrors).length > 0) return;
 
-    setReceipt({
-      ...formData,
-      itemCount: items.length,
-      finalTotal,
+    const orderPayload = {
       orderId: `KTH-${Math.floor(1000 + Math.random() * 9000)}`,
-    });
+      customerName: formData.customerName.trim(),
+      phone: formData.phone,
+      address: formData.address.trim(),
+      items: items.map(({ name, price, category }) => ({ name, price, category })),
+      finalTotal,
+    };
 
-    dispatch(clearCart());
-    setFormData({ customerName: '', phone: '', address: '' });
+    try {
+      setSubmitting(true);
+      const res = await fetch(`${API_URL}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(orderPayload),
+      });
+
+      if (!res.ok) throw new Error('Failed to send order to server');
+      const savedOrder = await res.json();
+
+      setReceipt({
+        ...savedOrder,
+        itemCount: items.length,
+      });
+
+      dispatch(clearCart());
+      setFormData({ customerName: '', phone: '', address: '' });
+    } catch (err) {
+      alert('❌ Could not place order. Make sure your backend server is running!');
+      console.error(err);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (receipt) {
     return (
       <div style={{ padding: '20px', backgroundColor: '#dcfce7', border: '1px solid #4ade80', borderRadius: '10px' }}>
         <h2 style={{ marginTop: 0, color: '#166534' }}>✅ Order Confirmed! (#{receipt.orderId})</h2>
-        <p>Thank you, <strong>{receipt.customerName}</strong>! Your {receipt.itemCount} item(s) are being prepared.</p>
+        <p>Thank you, <strong>{receipt.customerName}</strong>! Your {receipt.itemCount} item(s) have been sent to the cafe kitchen.</p>
         <p><strong>Delivery Address:</strong> {receipt.address} ({receipt.phone})</p>
         <h3>Total Paid: ₹{receipt.finalTotal}</h3>
         <Link to="/menu">Order More Items ➔</Link>
@@ -135,17 +161,18 @@ export default function Checkout() {
 
             <button
               type="submit"
+              disabled={submitting}
               style={{
                 padding: '12px',
-                backgroundColor: '#16a34a',
+                backgroundColor: submitting ? '#94a3b8' : '#16a34a',
                 color: 'white',
                 border: 'none',
                 borderRadius: '6px',
                 fontWeight: 'bold',
-                cursor: 'pointer',
+                cursor: submitting ? 'not-allowed' : 'pointer',
               }}
             >
-              ✅ Confirm & Place Order (₹{finalTotal})
+              {submitting ? '⏳ Sending Order...' : `✅ Confirm & Place Order (₹${finalTotal})`}
             </button>
           </form>
         </>

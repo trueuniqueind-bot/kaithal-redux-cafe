@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSelector, useDispatch } from 'react-redux';
 import { loginAdmin, logoutAdmin } from '../store/userSlice';
 import { addMenuItem, deleteMenuItem } from '../store/menuSlice';
+import { API_URL } from '../config';
 
 export default function Admin() {
   const { isAdmin, name } = useSelector((state) => state.user);
@@ -10,13 +11,49 @@ export default function Admin() {
 
   const [staffName, setStaffName] = useState('');
   const [newItem, setNewItem] = useState({ name: '', category: 'hot', price: '', desc: '' });
+  const [orders, setOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
 
-  // Staff Login Gate
+  const fetchOrders = useCallback(async () => {
+    try {
+      setLoadingOrders(true);
+      const res = await fetch(`${API_URL}/api/orders`);
+      const data = await res.json();
+      setOrders(data);
+    } catch (err) {
+      console.error('Error fetching orders:', err);
+    } finally {
+      setLoadingOrders(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetchOrders();
+    // Auto-check for new customer orders every 10 seconds
+    const timer = setInterval(fetchOrders, 10000);
+    return () => clearInterval(timer);
+  }, [isAdmin, fetchOrders]);
+
+  const handleStatusChange = async (id, status) => {
+    try {
+      const res = await fetch(`${API_URL}/api/orders/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      });
+      const updated = await res.json();
+      setOrders((prev) => prev.map((o) => (o._id === id ? updated : o)));
+    } catch (err) {
+      console.error('Error updating status:', err);
+    }
+  };
+
   if (!isAdmin) {
     return (
       <div style={{ padding: '20px', backgroundColor: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px' }}>
-        <h2>🔑 Cafe Staff Login</h2>
-        <p style={{ color: '#475569' }}>Log in to add new drinks or remove out-of-stock items from the live menu.</p>
+        <h2>🔑 Cafe Owner / Staff Login</h2>
+        <p style={{ color: '#475569' }}>Log in to view incoming customer orders and manage the live menu.</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -26,7 +63,7 @@ export default function Admin() {
         >
           <input
             type="text"
-            placeholder="Enter staff name..."
+            placeholder="Enter owner/staff name..."
             value={staffName}
             onChange={(e) => setStaffName(e.target.value)}
             style={{ padding: '8px', flex: 1, borderRadius: '6px', border: '1px solid #cbd5e1' }}
@@ -42,7 +79,6 @@ export default function Admin() {
     );
   }
 
-  // Add New Drink Handler
   const handleAddDrink = (e) => {
     e.preventDefault();
     if (!newItem.name.trim() || !newItem.price) return;
@@ -63,7 +99,7 @@ export default function Admin() {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-        <h2 style={{ margin: 0 }}>🛡️ Admin Menu Manager (Hi, {name})</h2>
+        <h2 style={{ margin: 0 }}>🛡️ Owner Dashboard (Hi, {name})</h2>
         <button
           onClick={() => dispatch(logoutAdmin())}
           style={{ padding: '6px 12px', backgroundColor: '#ef4444', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
@@ -72,12 +108,69 @@ export default function Admin() {
         </button>
       </div>
 
+      {/* Live Customer Orders Section */}
+      <div style={{ padding: '16px', backgroundColor: '#eff6ff', border: '1px solid #93c5fd', borderRadius: '10px', marginBottom: '24px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+          <h3 style={{ margin: 0 }}>📦 Incoming Customer Orders ({orders.length})</h3>
+          <button
+            onClick={fetchOrders}
+            style={{ padding: '6px 12px', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer' }}
+          >
+            {loadingOrders ? 'Refreshing...' : '🔄 Refresh Orders'}
+          </button>
+        </div>
+
+        {orders.length === 0 ? (
+          <p style={{ color: '#475569', margin: 0 }}>No customer orders yet. Place a test order from Checkout!</p>
+        ) : (
+          <div style={{ display: 'grid', gap: '12px' }}>
+            {orders.map((order) => (
+              <div
+                key={order._id}
+                style={{
+                  padding: '12px',
+                  backgroundColor: 'white',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                  <strong>#{order.orderId} — {order.customerName} ({order.phone})</strong>
+                  <span style={{ fontWeight: 'bold', color: '#16a34a' }}>₹{order.finalTotal}</span>
+                </div>
+                <div style={{ fontSize: '14px', color: '#475569', marginBottom: '6px' }}>
+                  📍 {order.address}
+                </div>
+                <div style={{ fontSize: '14px', marginBottom: '10px' }}>
+                  <strong>Items:</strong> {order.items.map((i) => i.name).join(', ')}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span>Status: <strong>{order.status}</strong></span>
+                  <button
+                    onClick={() => handleStatusChange(order._id, 'Preparing')}
+                    style={{ padding: '4px 10px', backgroundColor: '#f59e0b', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                  >
+                    👨‍🍳 Preparing
+                  </button>
+                  <button
+                    onClick={() => handleStatusChange(order._id, 'Delivered')}
+                    style={{ padding: '4px 10px', backgroundColor: '#16a34a', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
+                  >
+                    ✅ Delivered
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Add Item Form */}
       <form
         onSubmit={handleAddDrink}
         style={{ display: 'grid', gap: '10px', padding: '14px', backgroundColor: '#f1f5f9', borderRadius: '8px', marginBottom: '20px' }}
       >
-        <strong>➕ Add New Item to Live Menu</strong>
+        <strong>➕ Add New Item to Menu</strong>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <input
             type="text"
