@@ -1,0 +1,16 @@
+import { useState } from 'react';
+/* src/App.css */
+.cancel-btn {
+  display: inline-block;
+  padding: 4px 10px;
+  background-color: #e2e8f0;
+  color: #0f172a;
+  text-decoration: none;
+  border-radius: 4px;
+  margin-left: 10px;
+}
+
+.cancel-btn:hover {
+  background-color: #ef4444;
+  color: #e2e5e4;
+}
